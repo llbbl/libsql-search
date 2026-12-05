@@ -76,14 +76,13 @@
   },
   "dependencies": {
     "gray-matter": "^4.0.3",
-    "js-yaml": "^3.15.2"
+    "js-yaml": "5.5.0"
   },
   "devDependencies": {
     "@libsql/client": "^0.18.0",
     "@rollup/plugin-commonjs": "^29.0.3",
     "@rollup/plugin-node-resolve": "^16.0.3",
     "@tursodatabase/database": "^0.8.3",
-    "@types/js-yaml": "^3.12.10",
     "@types/node": "^26.6.5",
     "@typescript/typescript6": "^6.0.2",
     "@vitest/coverage-v8": "5.0.5",
@@ -96,6 +95,6 @@
     "vitest": "^5.0.5"
   },
   "optionalDependencies": {
-    "@google/genai": "2.32.0"
+    "@google/genai": "3.6.1"
   }
 }

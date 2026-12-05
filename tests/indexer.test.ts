@@ -337,6 +337,7 @@ describe('indexer', () => {
       ['list', '---\n- a\n---\nBody', 'got Array'],
       ['date', '---\n2020-01-01\n---\nBody', 'got Date'],
       ['binary', '---\n!!binary aGk=\n---\nBody', 'got Uint8Array'],
+      ['set with a non-null value', '---\ntags: [!!set {x: 1}]\n---\nBody', 'cannot resolve'],
       ['unterminated label', '---json', 'must be followed by a newline']
     ])('should reject %s frontmatter at the parse stage', async (_name, raw, message) => {
       await writeFile(join(testDir, 'bad.md'), raw);
@@ -391,6 +392,138 @@ describe('indexer', () => {
         });
       }
     );
+
+    it.each([
+      ['scientific notation', '1e3', '1000', 1000],
+      ['decimal with an unsigned exponent', '2.5e4', '25000', 25000],
+      ['leading-zero decimal', '001.25', '001.25', '001.25'],
+      ['leading-zero octal', '012', '10', 10],
+      ['leading-zero sexagesimal', '0:12', '0:12', '0:12'],
+      ['fractional sexagesimal', '1:59:00.003', '7140.003000000001', 7140.003000000001],
+      ['trailing digit separator', '123_', '123_', '123_'],
+      ['legacy boolean spelling', 'off', 'off', 'off'],
+      ['explicit integer as float', '!!float 12', '12', 12]
+    ])('should preserve %s in YAML titles and tags', async (_name, scalar, title, tag) => {
+      await writeFile(join(testDir, 'legacy.md'), `---\ntitle: ${scalar}\ntags: [${scalar}]\n---\nBody`);
+
+      const result = await indexContent({ client, contentPath: testDir, embeddingOptions: TEST_EMBEDDING_OPTIONS });
+
+      expect(result.success).toBe(1);
+      const articles = await client.execute('SELECT title, tags FROM articles');
+      expect(articles.rows[0]).toMatchObject({ title, tags: JSON.stringify([tag]) });
+      expect(embeddingServiceMock.texts).toEqual([`${title}\n\nTags: ${tag}\n\nBody`]);
+    });
+
+    it.each([
+      ['2024-01-01T17:32:08.125+02:30', '2024-01-01T15:02:08.125Z'],
+      ['0012-01-01T00:45:00+01:00', '1911-12-31T23:45:00.000Z'],
+      ['2024-02-30', '2024-03-01T00:00:00.000Z']
+    ])('should preserve the indexed timestamp for YAML title %s', async (timestamp, title) => {
+      await writeFile(join(testDir, 'dated.md'), `---\ntitle: ${timestamp}\ntags: [${timestamp}]\n---\nBody`);
+
+      const result = await indexContent({ client, contentPath: testDir, embeddingOptions: TEST_EMBEDDING_OPTIONS });
+
+      expect(result.success).toBe(1);
+      const articles = await client.execute('SELECT title, tags FROM articles');
+      expect(articles.rows[0]).toMatchObject({ title, tags: JSON.stringify([title]) });
+      expect(embeddingServiceMock.texts).toEqual([`${title}\n\nTags: ${new Date(title).toString()}\n\nBody`]);
+    });
+
+    it.each([
+      ['binary', '!!binary aGk=', { type: 'Buffer', data: [104, 105] }, 'hi'],
+      ['empty binary', '!!binary ""', { type: 'Buffer', data: [0, 0, 0] }, '\0\0\0'],
+      ['set', '!!set {one, two}', { one: null, two: null }, '[object Object]'],
+      ['set with a merged value overridden to null', '!!set {<<: {x: 1}, x: null}', { x: null }, '[object Object]'],
+      ['ordered map', '!!omap [{one: 1}, {two: 2}]', [{ one: 1 }, { two: 2 }], '[object Object],[object Object]'],
+      ['pairs', '!!pairs [{one: 1}, {one: 2}]', [['one', 1], ['one', 2]], 'one,1,one,2'],
+      ['mapping with a sequence key', '{? [one, two]: value}', { 'one,two': 'value' }, '[object Object]']
+    ])('should preserve YAML %s tags after merging frontmatter defaults', async (_name, yaml, tag, tagText) => {
+      await writeFile(join(testDir, 'legacy.md'), [
+        '---',
+        'defaults: &defaults',
+        '  title: Default title',
+        `  tags: [${yaml}]`,
+        '<<: *defaults',
+        'title: Overridden title',
+        '---',
+        'Body'
+      ].join('\n'));
+
+      const result = await indexContent({ client, contentPath: testDir, embeddingOptions: TEST_EMBEDDING_OPTIONS });
+
+      expect(result.success).toBe(1);
+      const articles = await client.execute('SELECT title, tags FROM articles');
+      expect(articles.rows[0]).toMatchObject({ title: 'Overridden title', tags: JSON.stringify([tag]) });
+      expect(embeddingServiceMock.texts).toEqual([`Overridden title\n\nTags: ${tagText}\n\nBody`]);
+    });
+
+    it('should preserve YAML flow collections with flush-left closing delimiters', async () => {
+      await writeFile(join(testDir, 'legacy.md'), [
+        '---',
+        'title: Legacy flow collections',
+        'tags: [',
+        '  linux,',
+        '  typescript',
+        ']',
+        'extra: {',
+        '  unused: true',
+        '}',
+        '---',
+        'Body'
+      ].join('\n'));
+
+      const result = await indexContent({ client, contentPath: testDir, embeddingOptions: TEST_EMBEDDING_OPTIONS });
+
+      expect(result.success).toBe(1);
+      const articles = await client.execute('SELECT title, tags FROM articles');
+      expect(articles.rows[0]).toMatchObject({ title: 'Legacy flow collections', tags: '["linux","typescript"]' });
+      expect(embeddingServiceMock.texts).toEqual(['Legacy flow collections\n\nTags: linux, typescript\n\nBody']);
+    });
+
+    it('should preserve a flush-left closing delimiter under nested YAML defaults', async () => {
+      await writeFile(join(testDir, 'legacy.md'), [
+        '---',
+        'defaults: &defaults',
+        '  title: Nested defaults',
+        '  tags: [',
+        '    typescript',
+        ']',
+        '<<: *defaults',
+        '---',
+        'Body'
+      ].join('\n'));
+
+      const result = await indexContent({ client, contentPath: testDir, embeddingOptions: TEST_EMBEDDING_OPTIONS });
+
+      expect(result.success).toBe(1);
+      const articles = await client.execute('SELECT title, tags FROM articles');
+      expect(articles.rows[0]).toMatchObject({ title: 'Nested defaults', tags: '["typescript"]' });
+      expect(embeddingServiceMock.texts).toEqual(['Nested defaults\n\nTags: typescript\n\nBody']);
+    });
+
+    it('should preserve Unicode separators in quoted YAML during the flow retry', async () => {
+      const title = 'Before\u2028]after';
+      await writeFile(join(testDir, 'legacy.md'), `---\r\ntitle: "${title}"\r\ntags: [\r\n  linux\r\n]\r\n---\r\nBody`);
+
+      const result = await indexContent({ client, contentPath: testDir, embeddingOptions: TEST_EMBEDDING_OPTIONS });
+
+      expect(result.success).toBe(1);
+      const articles = await client.execute('SELECT title, tags FROM articles');
+      expect(articles.rows[0]).toMatchObject({ title, tags: '["linux"]' });
+      expect(embeddingServiceMock.texts).toEqual([`${title}\n\nTags: linux\n\nBody`]);
+    });
+
+    it('should reject a stray YAML bracket that the flow retry would turn into scalar text', async () => {
+      await writeFile(join(testDir, 'invalid.md'), '---\ntags: [\n  linux\n]\ndescription: |\n]\n---\nBody');
+
+      const error = await captureError(() => indexContent({
+        client, contentPath: testDir, embeddingOptions: TEST_EMBEDDING_OPTIONS
+      }));
+
+      expect(error).toBeInstanceOf(IndexingError);
+      expect((error as IndexingError).failures[0].stage).toBe('parse');
+      expect(embeddingServiceMock.fetch).not.toHaveBeenCalled();
+    });
 
     it.each(['js', 'javascript', 'JAVASCRIPT', 'custom', 'constructor', '__proto__'])(
       'should preserve the old index when language "%s" is rejected',

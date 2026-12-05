@@ -5,14 +5,13 @@
 import { readdir, readFile } from 'fs/promises';
 import { join, relative, dirname, extname } from 'path';
 import matter from 'gray-matter';
-import yaml from 'js-yaml';
 import { generateEmbedding, prepareTextForEmbedding, type EmbeddingOptions } from './embeddings.js';
+import { parseYaml } from './frontmatter-yaml.js';
 import { normalizeVectorDimensions, quoteSqlIdentifier } from './sql.js';
 import { resolveDatabase, type DatabaseAdapter, type DatabaseClient } from './database.js';
 
 // Parsers come from js-yaml directly, not gray-matter's mutable global engines
 // registry, so code that ran before this module loaded cannot swap them.
-const parseYaml = (input: string): unknown => yaml.safeLoad(input);
 const parseJson = (input: string): unknown => JSON.parse(input);
 const rejectExecutable = (): never => {
   throw new Error('Executable frontmatter is not supported');

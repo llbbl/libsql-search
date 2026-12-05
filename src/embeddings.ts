@@ -604,7 +604,9 @@ class GeminiEmbeddingProvider implements EmbeddingProviderClient {
             contents: formatGeminiEmbeddingContent(text, intent),
             config: {
               outputDimensionality: this.metadata.dimensions,
-              abortSignal: itemSignal
+              abortSignal: itemSignal,
+              // GenAI 3 defaults the Gemini Developer API to v1. Preserve the existing v1beta endpoint.
+              ...(client.vertexai ? {} : { httpOptions: { apiVersion: 'v1beta' } })
             }
           }) as GeminiEmbeddingResult;
 

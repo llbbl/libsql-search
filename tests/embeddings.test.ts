@@ -23,6 +23,7 @@ const geminiMock = vi.hoisted(() => ({
 
 vi.mock('@google/genai', () => ({
   GoogleGenAI: class {
+    readonly vertexai = false;
     readonly models: {
       embedContent: (request: unknown) => Promise<unknown>;
     };
@@ -987,7 +988,8 @@ describe('embeddings', () => {
           contents: 'title: none | text: markdown body',
           config: {
             outputDimensionality: 768,
-            abortSignal: expect.any(AbortSignal)
+            abortSignal: expect.any(AbortSignal),
+            httpOptions: { apiVersion: 'v1beta' }
           }
         },
         {
@@ -995,7 +997,8 @@ describe('embeddings', () => {
           contents: 'task: search result | query: deploy docs',
           config: {
             outputDimensionality: 1536,
-            abortSignal: expect.any(AbortSignal)
+            abortSignal: expect.any(AbortSignal),
+            httpOptions: { apiVersion: 'v1beta' }
           }
         }
       ]);
@@ -1691,7 +1694,8 @@ describe('embeddings', () => {
       expect(getGeminiRequests()).toHaveLength(1);
       expect(getGeminiRequests()[0]?.config).toEqual({
         outputDimensionality: 128,
-        abortSignal: expect.any(AbortSignal)
+        abortSignal: expect.any(AbortSignal),
+        httpOptions: { apiVersion: 'v1beta' }
       });
     });
 
@@ -1955,7 +1959,8 @@ describe('embeddings', () => {
         contents: 'title: none | text: first',
         config: {
           outputDimensionality: 3072,
-          abortSignal: expect.any(AbortSignal)
+          abortSignal: expect.any(AbortSignal),
+          httpOptions: { apiVersion: 'v1beta' }
         }
       });
       expect(getGeminiRequests()).toHaveLength(1);

@@ -1,6 +1,6 @@
 {
   "name": "@logan/libsql-search",
-  "version": "0.11.10",
+  "version": "0.11.11",
   "exports": "./src/index.ts",
   "imports": {
     "fs/promises": "node:fs/promises",
